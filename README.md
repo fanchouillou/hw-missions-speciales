@@ -1,0 +1,9 @@
+# Filet des missions speciales Hero Wars (Patriotes Francais)
+
+Toutes les heures, lit les missions speciales annoncees sur le Telegram officiel Nexters et les poste
+dans #missions-secretes-codes du Discord des Patriotes si le relais officiel les a sautees
+(message supprime des que le relais officiel arrive).
+
+Secrets du depot (Settings > Secrets and variables > Actions) :
+- `LECTEUR_BOT_TOKEN` : jeton du bot Discord "Lecteur Patriotes" (lecture du salon)
+- `MISSIONS_WEBHOOK_URL` : lien du webhook "Les Patriotes Francais" du salon
