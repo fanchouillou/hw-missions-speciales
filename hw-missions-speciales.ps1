@@ -97,7 +97,11 @@ for ($pg = 0; $pg -lt $MaxPages; $pg++) {
             }
         }
     }
-    if ($minId -eq [int]::MaxValue) { break }
+    if ($minId -eq [int]::MaxValue) {
+        # page sans aucun message : Telegram bloque ou a change sa page ; on echoue au lieu de dire "rien"
+        if ($pg -eq 0) { throw 'Telegram : aucun message lu sur t.me/s/herowarsalliance' }
+        break
+    }
     $url = 'https://t.me/s/herowarsalliance?before=' + $minId
 }
 
