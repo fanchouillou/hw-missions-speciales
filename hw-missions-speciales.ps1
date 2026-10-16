@@ -4,7 +4,8 @@
 # saute parfois une speciale (09/10/2026 : mission 3-9 annoncee sur Telegram a 11:59 UTC, jamais relayee).
 #  1. lit le canal Telegram officiel Nexters (https://t.me/s/herowarsalliance) : une speciale s'ecrit
 #     "Otpravlyaysya v missiyu 3-9 (...) ... do 05:00 (MSK) 11 oktyabrya" (accusatif "missiyu") ; la DAILY
-#     s'ecrit "Ezhednevnyy PODAROK - Missiya 2-4" (nominatif) et n'est jamais reprise ici.
+#     s'ecrit "Ezhednevnyy PODAROK - Missiya 2-4" (nominatif). Depuis le 16/10/2026 (FM) : daily ET speciale,
+#     toutes, sans autre limite que l'echeance annoncee (illisible = valable 24 h).
 #  2. lit le salon par le bot "Lecteur Patriotes" (lecture seule de ce salon) : messages du salon suivi
 #     (webhook_id 1529613023197663242) qui contiennent le numero de mission.
 #  3. speciale encore valable, absente du relais officiel, annoncee depuis plus de $GraceMinutes :
@@ -21,7 +22,7 @@
 param(
     [switch]$DryRun,
     [int]$GraceMinutes = 60,
-    [int]$MaxPages = 3
+    [int]$MaxPages = 6
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -53,6 +54,8 @@ $monthStems = @(
     @(1089, 1077, 1085), @(1086, 1082, 1090), @(1085, 1086, 1103), @(1076, 1077, 1082)) | ForEach-Object { ConvertFrom-CodePoints $_ }
 $missionWord = ConvertFrom-CodePoints @(1084, 1080, 1089, 1089, 1080, 1102)   # missiyu (accusatif)
 $untilWord = ConvertFrom-CodePoints @(1076, 1086)                            # do (= jusqu'au)
+$dailyWord = ConvertFrom-CodePoints @(1084, 1080, 1089, 1089, 1080, 1103)   # missiya (nominatif, daily)
+$nextWord = ConvertFrom-CodePoints @(1089, 1083, 1077, 1076, 1091, 1102, 1097) # sleduyushch(ego dnya)
 $msk = [TimeSpan]::FromHours(3)
 $now = [DateTimeOffset]::UtcNow
 
@@ -78,22 +81,34 @@ for ($pg = 0; $pg -lt $MaxPages; $pg++) {
         if (-not ($mDate.Success -and $mText.Success)) { continue }
         $postDate = [DateTimeOffset]::Parse($mDate.Groups[1].Value)
         $text = [Net.WebUtility]::HtmlDecode(($mText.Groups[1].Value -replace '<br\s*/?>', "`n" -replace '<[^>]+>', ''))
-        foreach ($p in [regex]::Matches($text, $missionWord + '\s+(\d{1,2}-\d{1,2})')) {
+        # Regle FM du 16/10/2026 : TOUTE mission annoncee (speciale ou daily) encore valable est repercutee.
+        # Aucune autre limite (la fenetre "echeance a 7 jours max" n'avait jamais ete decidee : elle a
+        # ecarte la 3-4 du 16/10, valable 10 jours, et la 2-8 du 03/10, valable 23 jours).
+        $msk0 = $postDate.ToOffset($msk)
+        foreach ($p in [regex]::Matches($text, '(?i)(' + $missionWord + '|' + $dailyWord + ')\s+(\d{1,2}-\d{1,2})')) {
+            $isDaily = $p.Groups[1].Value.ToLower() -eq $dailyWord.ToLower()
             $seg = $text.Substring($p.Index, [Math]::Min(260, $text.Length - $p.Index))
-            $d = 0; $mon = 0; $hh = 23; $mm = 59
-            # "do 05:00 (MSK) 11 oktyabrya" (forme vue le 09/10/2026) ou "do 11 oktyabrya, 05:00"
-            $mA = [regex]::Match($seg, '(?i)' + $untilWord + '\s+(\d{1,2}):(\d{2})\s*\([^)]*\)\s*(\d{1,2})\s+(\p{L}+)')
+            $d = 0; $mon = 0; $year = $postDate.Year; $hh = 23; $mm = 59
+            # "do 05:00 (MSK) 11 oktyabrya" (09/10/2026), "do 0500 (MSK) 17 avgusta" (14/08), "do 11 oktyabrya, 05:00"
+            # daily : "do 10:00 (MSK) sleduyushchego dnya" (= lendemain de l'annonce, heure de Moscou)
+            $mN = [regex]::Match($seg, '(?i)' + $untilWord + '\s+(\d{1,2}):?(\d{2})\s*\([^)]*\)\s*' + $nextWord)
+            $mA = [regex]::Match($seg, '(?i)' + $untilWord + '\s+(\d{1,2}):?(\d{2})\s*\([^)]*\)\s*(\d{1,2})\s+(\p{L}+)')
             $mB = [regex]::Match($seg, '(?i)' + $untilWord + '\s+(\d{1,2})\s+(\p{L}+)(?:[,\s]+(\d{1,2}):(\d{2}))?')
-            if ($mA.Success) { $hh = [int]$mA.Groups[1].Value; $mm = [int]$mA.Groups[2].Value; $d = [int]$mA.Groups[3].Value; $mon = Get-Month $mA.Groups[4].Value }
+            if ($mN.Success) { $nx = $msk0.AddDays(1); $year = $nx.Year; $mon = $nx.Month; $d = $nx.Day; $hh = [int]$mN.Groups[1].Value; $mm = [int]$mN.Groups[2].Value }
+            elseif ($mA.Success) { $hh = [int]$mA.Groups[1].Value; $mm = [int]$mA.Groups[2].Value; $d = [int]$mA.Groups[3].Value; $mon = Get-Month $mA.Groups[4].Value }
             elseif ($mB.Success) { $d = [int]$mB.Groups[1].Value; $mon = Get-Month $mB.Groups[2].Value; if ($mB.Groups[3].Success) { $hh = [int]$mB.Groups[3].Value; $mm = [int]$mB.Groups[4].Value } }
-            if ($mon -eq 0 -or $d -eq 0) { continue }   # pas d'echeance lisible : on ne publie pas
-            $year = $postDate.Year
-            if ($mon -lt $postDate.Month) { $year++ }
-            $expiry = New-Object DateTimeOffset($year, $mon, $d, $hh, $mm, 0, $msk)
-            if ($expiry -le $now -or $expiry -gt $postDate.AddDays(21)) { continue }   # finie, ou echeance d'un autre paragraphe (21 j : le cadeau Luther du 16/10 courait 10 jours, rejete a 7)
-            $k = $p.Groups[1].Value
-            if (-not $specials.ContainsKey($k) -or $specials[$k].Post -lt $postId) {
-                $specials[$k] = @{ Mission = $k; Expiry = $expiry; PostDate = $postDate; Post = $postId }
+            if ($mon -eq 0 -or $d -eq 0) {
+                # echeance illisible : on ne laisse rien passer en silence, valable 24 h apres l'annonce
+                $expiry = $postDate.AddHours(24)
+            } else {
+                if (-not $mN.Success -and $mon -lt $postDate.Month) { $year++ }
+                $expiry = New-Object DateTimeOffset($year, $mon, $d, $hh, $mm, 0, $msk)
+            }
+            if ($expiry -le $now) { continue }   # finie
+            $k = $p.Groups[2].Value
+            $key = $(if ($isDaily) { 'D' } else { 'S' }) + $k
+            if (-not $specials.ContainsKey($key) -or $specials[$key].Post -lt $postId) {
+                $specials[$key] = @{ Mission = $k; Daily = $isDaily; Expiry = $expiry; PostDate = $postDate; Post = $postId }
             }
         }
     }
@@ -107,8 +122,20 @@ for ($pg = 0; $pg -lt $MaxPages; $pg++) {
 
 # ---------- 2. Salon des Patriotes, lu par le bot ----------
 $bot = if ($env:LECTEUR_BOT_TOKEN) { $env:LECTEUR_BOT_TOKEN } else { (Get-Content $botFile -Raw | ConvertFrom-Json).bot_token }
-$raw = Invoke-RestMethod -Uri ("https://discord.com/api/v10/channels/$channelId/messages?limit=50") -Headers @{ Authorization = "Bot $bot" } -UserAgent $botUa -TimeoutSec 30
-$msgs = @($raw | ForEach-Object { $_ })   # PS 5.1 rend le tableau JSON comme UN seul objet : on le deplie
+# on remonte le salon jusqu'a 12 h avant la plus ancienne annonce encore valable (une speciale court
+# parfois 3 semaines : 50 messages ne suffisent pas pour savoir si le relais officiel l'a deja postee)
+$oldest = $now.AddDays(-1)
+foreach ($sp in $specials.Values) { if ($sp.PostDate.AddHours(-12) -lt $oldest) { $oldest = $sp.PostDate.AddHours(-12) } }
+$msgs = @(); $before = ''
+for ($i = 0; $i -lt 20; $i++) {
+    $raw = Invoke-RestMethod -Uri ("https://discord.com/api/v10/channels/$channelId/messages?limit=100" + $before) -Headers @{ Authorization = "Bot $bot" } -UserAgent $botUa -TimeoutSec 30
+    $page = @($raw | ForEach-Object { $_ })   # PS 5.1 rend le tableau JSON comme UN seul objet : on le deplie
+    if ($page.Count -eq 0) { break }
+    $msgs += $page
+    $last = $page[$page.Count - 1]
+    if ([DateTimeOffset]::Parse([string]$last.timestamp) -lt $oldest -or $page.Count -lt 100) { break }
+    $before = '&before=' + $last.id
+}
 function Find-Messages($sp, [string]$webhookId) {
     # messages de ce webhook qui citent la mission, depuis 12 h avant l'annonce Telegram
     $rx = '(?<![\d-])' + [regex]::Escape($sp.Mission) + '(?!\d)'
@@ -147,7 +174,8 @@ foreach ($sp in ($specials.Values | Sort-Object { $_.Post })) {
     if ($now -lt $sp.PostDate.AddMinutes($GraceMinutes)) { $report += ($sp.Mission + ' annoncee il y a moins de ' + $GraceMinutes + ' min : on attend le relais'); continue }
     $end = [TimeZoneInfo]::ConvertTime($sp.Expiry, [TimeZoneInfo]::Utc).ToString('dd/MM HH:mm')
     # sans niveau ni echeance (FM, 09/10/2026)
-    $text = "$gift **Mission sp" + $eA + 'ciale ' + $sp.Mission + '** : joue-la puis ouvre ta messagerie du jeu'
+    $kind = if ($sp.Daily) { 'Mission quotidienne ' } else { 'Mission sp' + $eA + 'ciale ' }
+    $text = "$gift **" + $kind + $sp.Mission + '** : joue-la puis ouvre ta messagerie du jeu'
     if ($DryRun -or -not $hook) { $report += ($sp.Mission + ' A POSTER : ' + $text); continue }
     $r = Send-Hook 'POST' ($hook + '?wait=true') $text
     $report += ($sp.Mission + ' postee (message ' + $r.id + ')')
