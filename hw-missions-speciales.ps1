@@ -109,19 +109,39 @@ for ($i = 0; $i -lt 20; $i++) {
     if ([DateTimeOffset]::Parse([string]$last.timestamp) -lt $oldest -or $page.Count -lt 100) { break }
     $before = '&before=' + $last.id
 }
+# Speciales relayees par le serveur officiel SANS passer par Telegram : message nu "2-8" (une daily
+# porte "2-8 daily"). Elles entrent aussi dans la liste pour etre reecrites avec le prefixe.
+foreach ($m in $msgs) {
+    if ([string]$m.webhook_id -ne $officialWebhookId) { continue }
+    $ts = [DateTimeOffset]::Parse([string]$m.timestamp)
+    if ($ts -lt $now.AddHours(-$NewHours)) { continue }
+    $mm = [regex]::Match(([string]$m.content).Trim(), '^(\d{1,2}-\d{1,2})$')
+    if ($mm.Success -and -not $specials.ContainsKey('S' + $mm.Groups[1].Value)) {
+        $specials['S' + $mm.Groups[1].Value] = @{ Mission = $mm.Groups[1].Value; Daily = $false; PostDate = $ts; Post = 0 }
+    }
+}
 function Find-Messages($sp, [string]$webhookId) {
-    # messages de ce webhook qui citent la mission, depuis 12 h avant l'annonce Telegram
+    # messages de ce webhook qui citent la mission, depuis 12 h avant l'annonce ; une speciale et une
+    # daily peuvent porter le meme numero : le relais officiel ecrit "daily" sur les dailies, nous
+    # ecrivons "speciale" / "quotidienne"
     $rx = '(?<![\d-])' + [regex]::Escape($sp.Mission) + '(?!\d)'
     $found = @()
     foreach ($m in $msgs) {
         if ([string]$m.webhook_id -ne $webhookId) { continue }
         if ([DateTimeOffset]::Parse([string]$m.timestamp) -lt $sp.PostDate.AddHours(-12)) { continue }
-        if ($m.content -match $rx) { $found += $m }
+        $c = [string]$m.content
+        if ($c -notmatch $rx) { continue }
+        if ($webhookId -eq $officialWebhookId) { $isD = $c -match '(?i)daily' } else { $isD = $c -match '(?i)quotidienne' }
+        if ($isD -eq [bool]$sp.Daily) { $found += $m }
     }
     return ,$found
 }
 
 # ---------- 3. Publication, suppression (sans etat : on lit le salon) ----------
+# Regle FM du 16/10/2026 : une mission apparait UNE fois. Speciale : toujours NOTRE message, prefixe
+# "Mission speciale", et la copie nue du relais officiel est supprimee (par le bot lecteur, droit
+# "Gerer les messages" sur ce salon). Daily : le relais officiel suffit ; s'il manque, notre message,
+# supprime quand le relais arrive.
 $hook = $null
 if ($env:MISSIONS_WEBHOOK_URL) { $hook = $env:MISSIONS_WEBHOOK_URL }
 elseif (Test-Path $hookFile) { $hook = (Get-Content $hookFile -Raw | ConvertFrom-Json).webhook_url }
@@ -129,29 +149,55 @@ function Send-Hook([string]$method, [string]$uri, [string]$text) {
     $body = @{ content = $text; flags = 4; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 4
     return Invoke-RestMethod -Method $method -Uri $uri -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 30
 }
+function Remove-Official($list) {
+    # rend $true si toutes les copies du relais officiel ont ete supprimees
+    foreach ($m in $list) {
+        try { Invoke-RestMethod -Method Delete -Uri ("https://discord.com/api/v10/channels/$channelId/messages/" + $m.id) -Headers @{ Authorization = "Bot $bot" } -UserAgent $botUa -TimeoutSec 30 | Out-Null }
+        catch { return $false }
+    }
+    return $true
+}
 $gift = [char]::ConvertFromUtf32(0x1F381); $eA = [char]0xE9
 $report = @()
-foreach ($sp in ($specials.Values | Sort-Object { $_.Post })) {
-    $relayed = (Find-Messages $sp $officialWebhookId).Count -gt 0
+foreach ($sp in ($specials.Values | Sort-Object { $_.PostDate })) {
+    $off = Find-Messages $sp $officialWebhookId
     $mine = Find-Messages $sp $ourWebhookId
-    if ($relayed) {
-        if ($mine.Count -gt 0 -and $hook) {
-            if (-not $DryRun) {
-                foreach ($m in $mine) { Invoke-RestMethod -Method Delete -Uri ($hook + '/messages/' + $m.id) -TimeoutSec 30 | Out-Null }
-            }
-            $report += ($sp.Mission + ' relayee par le serveur officiel : notre message supprime')
-        } else { $report += ($sp.Mission + ' relayee par le serveur officiel') }
-        continue
-    }
-    if ($mine.Count -gt 0) { $report += ($sp.Mission + ' deja postee par nous'); continue }
-    if ($now -lt $sp.PostDate.AddMinutes($GraceMinutes)) { $report += ($sp.Mission + ' annoncee il y a moins de ' + $GraceMinutes + ' min : on attend le relais'); continue }
-    # sans niveau ni echeance (FM, 09/10/2026)
     $kind = if ($sp.Daily) { 'Mission quotidienne ' } else { 'Mission sp' + $eA + 'ciale ' }
     $text = "$gift **" + $kind + $sp.Mission + '** : joue-la puis ouvre ta messagerie du jeu'
-    if ($DryRun -or -not $hook) { $report += ($sp.Mission + ' A POSTER : ' + $text); continue }
-    $r = Send-Hook 'POST' ($hook + '?wait=true') $text
-    $report += ($sp.Mission + ' postee (message ' + $r.id + ')')
+    $label = $(if ($sp.Daily) { 'daily ' } else { 'speciale ' }) + $sp.Mission
+    if ($sp.Daily) {
+        if ($off.Count -gt 0) {
+            if ($mine.Count -gt 0 -and $hook -and -not $DryRun) { foreach ($m in $mine) { Invoke-RestMethod -Method Delete -Uri ($hook + '/messages/' + $m.id) -TimeoutSec 30 | Out-Null } }
+            $report += ($label + ' relayee par le serveur officiel' + $(if ($mine.Count -gt 0) { ' : notre message supprime' } else { '' }))
+            continue
+        }
+        if ($mine.Count -gt 0) { $report += ($label + ' deja postee par nous'); continue }
+        if ($now -lt $sp.PostDate.AddMinutes($GraceMinutes)) { $report += ($label + ' : on attend le relais'); continue }
+        if ($DryRun -or -not $hook) { $report += ($label + ' A POSTER : ' + $text); continue }
+        $r = Send-Hook 'POST' ($hook + '?wait=true') $text
+        $report += ($label + ' postee (message ' + $r.id + ')')
+        continue
+    }
+    # speciale
+    if ($mine.Count -eq 0 -and $off.Count -eq 0 -and $now -lt $sp.PostDate.AddMinutes($GraceMinutes)) {
+        $report += ($label + ' : on attend le relais'); continue
+    }
+    if ($DryRun -or -not $hook) {
+        $report += ($label + $(if ($mine.Count -eq 0) { ' A POSTER : ' + $text } else { ' deja postee par nous' }) + $(if ($off.Count -gt 0) { ' ; copie officielle A SUPPRIMER' } else { '' }))
+        continue
+    }
+    $posted = $null
+    if ($mine.Count -eq 0) { $posted = Send-Hook 'POST' ($hook + '?wait=true') $text }
+    if ($off.Count -gt 0) {
+        if (Remove-Official $off) { $report += ($label + $(if ($posted) { ' postee' } else { '' }) + ' ; copie officielle supprimee') }
+        else {
+            # pas le droit de supprimer : on retire la NOTRE pour ne pas doubler
+            if ($posted) { Invoke-RestMethod -Method Delete -Uri ($hook + '/messages/' + $posted.id) -TimeoutSec 30 | Out-Null }
+            $report += ($label + ' : SUPPRESSION REFUSEE (droit Gerer les messages du bot lecteur ?), copie officielle laissee')
+        }
+    } elseif ($posted) { $report += ($label + ' postee (message ' + $posted.id + ')') }
+    else { $report += ($label + ' deja postee par nous') }
 }
-if ($report.Count -eq 0) { $report = @('aucune speciale en cours') }
+if ($report.Count -eq 0) { $report = @('aucune mission nouvelle') }
 if (-not $hook -and -not $DryRun) { $report += 'SANS WEBHOOK (secret absent) : rien publie' }
-Write-Trace (($report -join ' ; ') + ' (telegram=' + $specials.Count + ' salon=' + $msgs.Count + ')')
+Write-Trace (($report -join ' ; ') + ' (telegram+salon=' + $specials.Count + ' salon=' + $msgs.Count + ')')
