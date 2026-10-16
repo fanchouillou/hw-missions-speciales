@@ -90,7 +90,7 @@ for ($pg = 0; $pg -lt $MaxPages; $pg++) {
             $year = $postDate.Year
             if ($mon -lt $postDate.Month) { $year++ }
             $expiry = New-Object DateTimeOffset($year, $mon, $d, $hh, $mm, 0, $msk)
-            if ($expiry -le $now -or $expiry -gt $postDate.AddDays(7)) { continue }   # finie, ou echeance d'un autre paragraphe
+            if ($expiry -le $now -or $expiry -gt $postDate.AddDays(21)) { continue }   # finie, ou echeance d'un autre paragraphe (21 j : le cadeau Luther du 16/10 courait 10 jours, rejete a 7)
             $k = $p.Groups[1].Value
             if (-not $specials.ContainsKey($k) -or $specials[$k].Post -lt $postId) {
                 $specials[$k] = @{ Mission = $k; Expiry = $expiry; PostDate = $postDate; Post = $postId }
