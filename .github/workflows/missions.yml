@@ -17,3 +17,14 @@ jobs:
           LECTEUR_BOT_TOKEN: ${{ secrets.LECTEUR_BOT_TOKEN }}
           MISSIONS_WEBHOOK_URL: ${{ secrets.MISSIONS_WEBHOOK_URL }}
         run: ./hw-missions-speciales.ps1
+
+  codes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nouveaux codes Hero Wars (annonce horaire)
+        shell: pwsh
+        env:
+          CODES_WEBHOOK_URL: ${{ secrets.CODES_WEBHOOK_URL }}
+        run: ./hw-codes-nouveaux.ps1
