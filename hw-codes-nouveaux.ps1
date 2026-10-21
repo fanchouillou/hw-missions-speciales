@@ -108,12 +108,13 @@ if ($new.Count -eq 0) {
 # ---------- 3. Ajout au message + alerte (memes libelles que hw-codes-discord.ps1) ----------
 $eA = [char]0xE9; $aLow = [char]0xE0; $aCap = [char]0xC0
 $hourglass = [char]::ConvertFromUtf32(0x23F3)
+$fresh2 = [char]::ConvertFromUtf32(0x1F195)   # NEW : FM 21/10/2026, pas de mention " pas encore verifie "
 $siren = [char]::ConvertFromUtf32(0x1F6A8)
 $stamp = $now.ToString('dd/MM/yyyy HH:mm')
 $lines = [System.Collections.ArrayList]@($content -split "`n")
 $last = -1
 for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '`[A-Z0-9]+`') { $last = $i } }
-$add = @($new | ForEach-Object { "$hourglass " + '`' + $_ + '`  nouveau, pas encore v' + $eA + 'rifi' + $eA })
+$add = @($new | ForEach-Object { "$fresh2 " + '`' + $_ + '`  nouveau' })
 if ($last -ge 0) { $lines.InsertRange($last + 1, $add) }
 else {
     # message "Aucun code actif" : la ligne est remplacee par les nouveaux codes
@@ -125,7 +126,7 @@ $newContent = ($lines -join "`n") -replace '\(mis \S+ jour le [0-9/]+ [0-9:]+ UT
 
 $a = @()
 $a += "@everyone $siren **Nouveau code Hero Wars !** $siren"
-foreach ($k in $new) { $a += ("$hourglass " + '**`' + $k + '`**  annonc' + $eA + ' par Nexters, pas encore v' + $eA + 'rifi' + $eA) }
+foreach ($k in $new) { $a += ("$fresh2 " + '**`' + $k + '`**  annonc' + $eA + ' par Nexters') }
 $a += "$aCap " + $eA + 'changer vite : <https://hwa.nexters.com/fr/bonus-program>'
 $a += '(liste compl' + [char]0xE8 + 'te dans le message ' + $eA + 'pingl' + $eA + ' du salon)'
 $alert = $a -join "`n"
