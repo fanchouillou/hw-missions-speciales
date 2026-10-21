@@ -163,7 +163,7 @@ foreach ($sp in ($specials.Values | Sort-Object { $_.PostDate })) {
     $off = Find-Messages $sp $officialWebhookId
     $mine = Find-Messages $sp $ourWebhookId
     $kind = if ($sp.Daily) { 'Mission quotidienne ' } else { 'Mission sp' + $eA + 'ciale ' }
-    $text = "$gift **" + $kind + $sp.Mission + '** : joue-la puis ouvre ta messagerie du jeu'
+    $text = "$gift **" + $kind + $sp.Mission + '**'
     $label = $(if ($sp.Daily) { 'daily ' } else { 'speciale ' }) + $sp.Mission
     if ($sp.Daily) {
         if ($off.Count -gt 0) {
