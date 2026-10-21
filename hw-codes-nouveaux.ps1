@@ -114,7 +114,7 @@ $stamp = $now.ToString('dd/MM/yyyy HH:mm')
 $lines = [System.Collections.ArrayList]@($content -split "`n")
 $last = -1
 for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '`[A-Z0-9]+`') { $last = $i } }
-$add = @($new | ForEach-Object { "$fresh2 " + '`' + $_ + '`  nouveau' })
+$add = @($new | ForEach-Object { "$fresh2 " + '`' + $_ + '`' })
 if ($last -ge 0) { $lines.InsertRange($last + 1, $add) }
 else {
     # message "Aucun code actif" : la ligne est remplacee par les nouveaux codes
@@ -126,7 +126,7 @@ $newContent = ($lines -join "`n") -replace '\(mis \S+ jour le [0-9/]+ [0-9:]+ UT
 
 $a = @()
 $a += "@everyone $siren **Nouveau code Hero Wars !** $siren"
-foreach ($k in $new) { $a += ("$fresh2 " + '**`' + $k + '`**  annonc' + $eA + ' par Nexters') }
+foreach ($k in $new) { $a += ("$fresh2 " + '**`' + $k + '`**') }
 $a += "$aCap " + $eA + 'changer vite : <https://hwa.nexters.com/fr/bonus-program>'
 $a += '(liste compl' + [char]0xE8 + 'te dans le message ' + $eA + 'pingl' + $eA + ' du salon)'
 $alert = $a -join "`n"
