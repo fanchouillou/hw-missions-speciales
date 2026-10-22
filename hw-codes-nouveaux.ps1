@@ -164,7 +164,7 @@ $newContent = ($lines -join "`n") -replace '\(mis \S+ jour le [0-9/]+ [0-9:]+ UT
 $a = @()
 $a += "@everyone $siren **Nouveau code Hero Wars !** $siren"
 foreach ($k in $new) { $a += ("$fresh2 " + '**`' + $k + '`**') }
-$a += "$aCap " + $eA + 'changer vite : <https://hwa.nexters.com/fr/bonus-program>'
+$a += "$aCap " + $eA + 'changer ici : <https://hwa.nexters.com/fr/bonus-program>'
 $a += '(liste compl' + [char]0xE8 + 'te dans le message ' + $eA + 'pingl' + $eA + ' du salon)'
 $alert = $a -join "`n"
 
