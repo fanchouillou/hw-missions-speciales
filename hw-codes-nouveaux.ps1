@@ -91,7 +91,44 @@ for ($page = 0; $page -lt $MaxPages; $page++) {
     if ($minId -eq [int]::MaxValue) { break }
     $url = 'https://t.me/s/herowarsalliance?before=' + $minId
 }
-if ($postsSeen -eq 0) { throw 'Telegram ne renvoie aucun message (blocage ?) : rien conclu' }
+if ($postsSeen -eq 0) { Write-Trace 'Telegram ne renvoie aucun message (blocage ?)' }
+
+# ---------- 1b. YouTube : description des videos/lives de la chaine officielle (FM, 22/10/2026) ----------
+# WODRYNLIVE n'a ete donne que dans la description du live du 21/10 ("GIFT! New promocode: X /
+# Available until October 25, 5 PM (UTC)"), jamais sur Telegram. Flux RSS public, sans cle.
+# Fenetre 7 jours sur la date de publication (un live programme est publie avant sa diffusion).
+$ytSeen = 0
+try {
+    $x = Invoke-WebRequest -Uri 'https://www.youtube.com/feeds/videos.xml?channel_id=UCR8PHhDezBphWktmiKyMxsA' -UseBasicParsing -UserAgent $ua -TimeoutSec 30
+    $feed = [xml][Text.Encoding]::UTF8.GetString($x.RawContentStream.ToArray())
+    foreach ($e in $feed.feed.entry) {
+        $ytSeen++
+        $pub = [DateTimeOffset]::Parse($e.published)
+        if ($pub -lt $now.AddDays(-7)) { continue }
+        $desc = [string]$e.group.description
+        foreach ($m in [regex]::Matches($desc, '(?i)promo\s*-?\s*code\s*:?\s*([A-Z][A-Z0-9]{3,24})\b')) {
+            $c = $m.Groups[1].Value
+            if ($c -cne $c.ToUpper()) { continue }
+            $seg = $desc.Substring($m.Index, [Math]::Min(200, $desc.Length - $m.Index))
+            $mDl = [regex]::Match($seg, '(?i)until\s+([A-Za-z]+)\s+(\d{1,2})(?:[,\s]+(\d{1,2})(?::(\d{2}))?\s*(AM|PM))?')
+            if ($mDl.Success) {
+                $mon = [Array]::IndexOf(@('jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'), $mDl.Groups[1].Value.Substring(0, 3).ToLower()) + 1
+                if ($mon -gt 0) {
+                    $year = $pub.Year; if ($mon -lt $pub.Month) { $year++ }
+                    $hh = 23; $mm = 59
+                    if ($mDl.Groups[3].Success) {
+                        $hh = [int]$mDl.Groups[3].Value % 12; if ($mDl.Groups[5].Value -ieq 'PM') { $hh += 12 }
+                        $mm = 0; if ($mDl.Groups[4].Success) { $mm = [int]$mDl.Groups[4].Value }
+                    }
+                    $expiry = New-Object DateTimeOffset($year, $mon, [int]$mDl.Groups[2].Value, $hh, $mm, 0, [TimeSpan]::Zero)
+                    if ($expiry -le $now) { continue }
+                }
+            }
+            if (-not $fresh.ContainsKey($c)) { $fresh[$c] = 1000000 + $ytSeen }   # apres les codes Telegram
+        }
+    }
+} catch { Write-Trace ('YouTube illisible : ' + $_.Exception.Message) }
+if ($postsSeen -eq 0 -and $ytSeen -eq 0) { throw 'Ni Telegram ni YouTube ne repondent : rien conclu' }
 
 # ---------- 2. Message actuel du salon ----------
 $hook = $env:CODES_WEBHOOK_URL
@@ -101,7 +138,7 @@ $content = [string]$msg.content
 $listed = @([regex]::Matches($content, '`([A-Z0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
 $new = @($fresh.Keys | Where-Object { $listed -notcontains $_ } | Sort-Object { $fresh[$_] })
 if ($new.Count -eq 0) {
-    Write-Trace ('RAS posts=' + $postsSeen + ' frais=' + ($fresh.Keys -join ',') + ' listes=' + $listed.Count)
+    Write-Trace ('RAS posts=' + $postsSeen + ' yt=' + $ytSeen + ' frais=' + ($fresh.Keys -join ',') + ' listes=' + $listed.Count)
     exit 0
 }
 
