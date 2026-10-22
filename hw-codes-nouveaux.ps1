@@ -128,7 +128,29 @@ try {
         }
     }
 } catch { Write-Trace ('YouTube illisible : ' + $_.Exception.Message) }
-if ($postsSeen -eq 0 -and $ytSeen -eq 0) { throw 'Ni Telegram ni YouTube ne repondent : rien conclu' }
+
+# ---------- 1c. Discord officiel : #news-feed suivi dans #news-officielles des Patriotes (FM, 22/10/2026) ----------
+# Lu par le bot Lecteur Patriotes (LECTEUR_BOT_TOKEN, sinon discord-lecteur-patriotes.json). Messages de
+# moins de $NewHours, motif "promo code: X" dans le texte ou les embeds. Pas d'echeance lisible : le test du matin tranche.
+$dcSeen = 0
+try {
+    $btok = $env:LECTEUR_BOT_TOKEN
+    if (-not $btok) { $j = Get-Content (Join-Path $homeDir '.claude\secrets\discord-lecteur-patriotes.json') -Raw | ConvertFrom-Json; $btok = if ($j.token) { $j.token } else { $j.bot_token } }
+    $bh = @{ Authorization = "Bot $btok"; 'User-Agent' = 'DiscordBot (x, 1)' }
+    $dms = Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562913315456421998/messages?limit=50' -Headers $bh -TimeoutSec 30
+    foreach ($dm in $dms) {
+        $dcSeen++
+        if ([DateTimeOffset]::Parse($dm.timestamp) -lt $now.AddHours(-$NewHours)) { continue }
+        $txt = [string]$dm.content
+        foreach ($em in @($dm.embeds)) { $txt += "`n" + [string]$em.title + "`n" + [string]$em.description }
+        foreach ($m in [regex]::Matches($txt, '(?i)promo\s*-?\s*code\s*:?\s*\**`?([A-Z][A-Z0-9]{3,24})\b')) {
+            $c = $m.Groups[1].Value
+            if ($c -cne $c.ToUpper()) { continue }
+            if (-not $fresh.ContainsKey($c)) { $fresh[$c] = 2000000 + $dcSeen }
+        }
+    }
+} catch { Write-Trace ('Discord officiel illisible : ' + $_.Exception.Message) }
+if ($postsSeen -eq 0 -and $ytSeen -eq 0 -and $dcSeen -eq 0) { throw 'Aucune source ne repond : rien conclu' }
 
 # ---------- 2. Message actuel du salon ----------
 $hook = $env:CODES_WEBHOOK_URL
@@ -138,7 +160,7 @@ $content = [string]$msg.content
 $listed = @([regex]::Matches($content, '`([A-Z0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
 $new = @($fresh.Keys | Where-Object { $listed -notcontains $_ } | Sort-Object { $fresh[$_] })
 if ($new.Count -eq 0) {
-    Write-Trace ('RAS posts=' + $postsSeen + ' yt=' + $ytSeen + ' frais=' + ($fresh.Keys -join ',') + ' listes=' + $listed.Count)
+    Write-Trace ('RAS posts=' + $postsSeen + ' yt=' + $ytSeen + ' dc=' + $dcSeen + ' frais=' + ($fresh.Keys -join ',') + ' listes=' + $listed.Count)
     exit 0
 }
 

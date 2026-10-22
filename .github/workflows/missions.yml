@@ -27,4 +27,5 @@ jobs:
         shell: pwsh
         env:
           CODES_WEBHOOK_URL: ${{ secrets.CODES_WEBHOOK_URL }}
+          LECTEUR_BOT_TOKEN: ${{ secrets.LECTEUR_BOT_TOKEN }}
         run: ./hw-codes-nouveaux.ps1
