@@ -129,7 +129,9 @@ try {
     }
 } catch { Write-Trace ('YouTube illisible : ' + $_.Exception.Message) }
 
-# ---------- 1c. Discord officiel : #news-feed suivi dans #news-officielles des Patriotes (FM, 22/10/2026) ----------
+# ---------- 1c. Discord officiel : #news-feed suivi dans #news-brut (prive) des Patriotes (FM, 22/10/2026) ----------
+# 24/10/2026 : lu dans #news-brut (1562925467994951892), PAS dans #news-officielles : depuis le 22/10 22:35 ce
+# dernier ne recoit que les news FILTREES par hw-news-filtre.ps1, qui ecarte les codes.
 # Lu par le bot Lecteur Patriotes (LECTEUR_BOT_TOKEN, sinon discord-lecteur-patriotes.json). Messages de
 # moins de $NewHours, motif "promo code: X" dans le texte ou les embeds. Pas d'echeance lisible : le test du matin tranche.
 $dcSeen = 0
@@ -137,7 +139,7 @@ try {
     $btok = $env:LECTEUR_BOT_TOKEN
     if (-not $btok) { $j = Get-Content (Join-Path $homeDir '.claude\secrets\discord-lecteur-patriotes.json') -Raw | ConvertFrom-Json; $btok = if ($j.token) { $j.token } else { $j.bot_token } }
     $bh = @{ Authorization = "Bot $btok"; 'User-Agent' = 'DiscordBot (x, 1)' }
-    $dms = Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562913315456421998/messages?limit=50' -Headers $bh -TimeoutSec 30
+    $dms = Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562925467994951892/messages?limit=50' -Headers $bh -TimeoutSec 30
     foreach ($dm in $dms) {
         $dcSeen++
         if ([DateTimeOffset]::Parse($dm.timestamp) -lt $now.AddHours(-$NewHours)) { continue }
