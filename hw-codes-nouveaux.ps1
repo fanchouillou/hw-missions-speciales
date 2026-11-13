@@ -97,6 +97,27 @@ if ($postsSeen -eq 0) { Write-Trace 'Telegram ne renvoie aucun message (blocage 
 # WODRYNLIVE n'a ete donne que dans la description du live du 21/10 ("GIFT! New promocode: X /
 # Available until October 25, 5 PM (UTC)"), jamais sur Telegram. Flux RSS public, sans cle.
 # Fenetre 7 jours sur la date de publication (un live programme est publie avant sa diffusion).
+# 13/11/2026 (FM) : ENEMYHUNT n'a ete donne que dans le COMMENTAIRE EPINGLE de la video Guild Versus jour 6
+# (description : "get a gift in the pinned comment"). On lit donc aussi les commentaires de la chaine elle-meme
+# en tete de liste (page watch + youtubei/v1/next, le meme appel que la page web), ajoutes au texte analyse.
+function Get-ChannelComments([string]$videoId) {
+    $chan = 'UCR8PHhDezBphWktmiKyMxsA'
+    try {
+        $page = (Invoke-WebRequest -Uri ('https://www.youtube.com/watch?v=' + $videoId + '&hl=en') -UseBasicParsing -UserAgent $ua -TimeoutSec 30).Content
+        $key = [regex]::Match($page, '"INNERTUBE_API_KEY":"([^"]+)"').Groups[1].Value
+        $ver = [regex]::Match($page, '"INNERTUBE_CLIENT_VERSION":"([^"]+)"').Groups[1].Value
+        foreach ($m in [regex]::Matches($page, '"continuationCommand":\{"token":"([^"]+)"')) {
+            $body = @{ context = @{ client = @{ clientName = 'WEB'; clientVersion = $ver; hl = 'en' } }; continuation = $m.Groups[1].Value } | ConvertTo-Json -Depth 6
+            $r = Invoke-WebRequest -Uri ('https://www.youtube.com/youtubei/v1/next?key=' + $key) -Method Post -Body $body -ContentType 'application/json' -UseBasicParsing -UserAgent $ua -TimeoutSec 30
+            $t = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
+            if ($t -notmatch 'commentEntityPayload') { continue }
+            $j = $t | ConvertFrom-Json
+            $out = @($j.frameworkUpdates.entityBatchUpdate.mutations | Where-Object { $_.payload.commentEntityPayload -and $_.payload.commentEntityPayload.author.channelId -eq $chan } | ForEach-Object { [string]$_.payload.commentEntityPayload.properties.content.content })
+            return ($out -join "`n")
+        }
+    } catch { Write-Trace ('Commentaires YouTube illisibles (' + $videoId + ') : ' + $_.Exception.Message) | Write-Host }
+    return ''
+}
 $ytSeen = 0
 try {
     $x = Invoke-WebRequest -Uri 'https://www.youtube.com/feeds/videos.xml?channel_id=UCR8PHhDezBphWktmiKyMxsA' -UseBasicParsing -UserAgent $ua -TimeoutSec 30
@@ -106,6 +127,7 @@ try {
         $pub = [DateTimeOffset]::Parse($e.published)
         if ($pub -lt $now.AddDays(-7)) { continue }
         $desc = [string]$e.group.description
+        $desc += "`n" + (Get-ChannelComments ([string]$e.videoId))
         foreach ($m in [regex]::Matches($desc, '(?i)promo\s*-?\s*code\s*:?\s*([A-Z][A-Z0-9]{3,24})\b')) {
             $c = $m.Groups[1].Value
             if ($c -cne $c.ToUpper()) { continue }
@@ -139,13 +161,17 @@ try {
     $btok = $env:LECTEUR_BOT_TOKEN
     if (-not $btok) { $j = Get-Content (Join-Path $homeDir '.claude\secrets\discord-lecteur-patriotes.json') -Raw | ConvertFrom-Json; $btok = if ($j.token) { $j.token } else { $j.bot_token } }
     $bh = @{ Authorization = "Bot $btok"; 'User-Agent' = 'DiscordBot (x, 1)' }
-    $dms = Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562925467994951892/messages?limit=50' -Headers $bh -TimeoutSec 30
+    $dms = @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562925467994951892/messages?limit=50' -Headers $bh -TimeoutSec 30)
+    # 29/10/2026 : 2e salon suivi, #special-tasksmissions relaye dans #missions-secretes-codes (1522203956300742736) :
+    # SUPPUMPKINGIFT y est sorti le 29/10 01:38 sous la forme "Code: X", jamais dans #news-feed. Seuls les messages
+    # du relais officiel (webhook 1529613023197663242) comptent.
+    $dms += @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1522203956300742736/messages?limit=50' -Headers $bh -TimeoutSec 30 | Where-Object { [string]$_.webhook_id -eq '1529613023197663242' })
     foreach ($dm in $dms) {
         $dcSeen++
         if ([DateTimeOffset]::Parse($dm.timestamp) -lt $now.AddHours(-$NewHours)) { continue }
         $txt = [string]$dm.content
         foreach ($em in @($dm.embeds)) { $txt += "`n" + [string]$em.title + "`n" + [string]$em.description }
-        foreach ($m in [regex]::Matches($txt, '(?i)promo\s*-?\s*code\s*:?\s*\**`?([A-Z][A-Z0-9]{3,24})\b')) {
+        foreach ($m in [regex]::Matches($txt, '(?i)(?:promo\s*-?\s*code\s*:?|\bcode\s*:)\s*\**`?([A-Z][A-Z0-9]{3,24})\b')) {
             $c = $m.Groups[1].Value
             if ($c -cne $c.ToUpper()) { continue }
             if (-not $fresh.ContainsKey($c)) { $fresh[$c] = 2000000 + $dcSeen }
