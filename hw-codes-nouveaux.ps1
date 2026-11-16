@@ -161,14 +161,16 @@ try {
     $btok = $env:LECTEUR_BOT_TOKEN
     if (-not $btok) { $j = Get-Content (Join-Path $homeDir '.claude\secrets\discord-lecteur-patriotes.json') -Raw | ConvertFrom-Json; $btok = if ($j.token) { $j.token } else { $j.bot_token } }
     $bh = @{ Authorization = "Bot $btok"; 'User-Agent' = 'DiscordBot (x, 1)' }
-    $dms = @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562925467994951892/messages?limit=50' -Headers $bh -TimeoutSec 30)
+    $dms = @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1562925467994951892/messages?limit=50' -Headers $bh -TimeoutSec 30 | ForEach-Object { $_ })
     # 29/10/2026 : 2e salon suivi, #special-tasksmissions relaye dans #missions-secretes-codes (1522203956300742736) :
     # SUPPUMPKINGIFT y est sorti le 29/10 01:38 sous la forme "Code: X", jamais dans #news-feed. Seuls les messages
     # du relais officiel (webhook 1529613023197663242) comptent.
-    $dms += @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1522203956300742736/messages?limit=50' -Headers $bh -TimeoutSec 30 | Where-Object { [string]$_.webhook_id -eq '1529613023197663242' })
+    $dms += @(Invoke-RestMethod -Uri 'https://discord.com/api/v10/channels/1522203956300742736/messages?limit=50' -Headers $bh -TimeoutSec 30 | ForEach-Object { $_ } | Where-Object { [string]$_.webhook_id -eq '1529613023197663242' })
     foreach ($dm in $dms) {
         $dcSeen++
-        if ([DateTimeOffset]::Parse($dm.timestamp) -lt $now.AddHours(-$NewHours)) { continue }
+        # 16/11/2026 : PS 5.1 rendait le tableau JSON en UN objet (Parse plantait, code du 16/11 rate) ; pwsh 7 convertit deja la date.
+        $dts = if ($dm.timestamp -is [datetime]) { [DateTimeOffset]$dm.timestamp } else { [DateTimeOffset]::Parse([string]$dm.timestamp, [Globalization.CultureInfo]::InvariantCulture) }
+        if ($dts -lt $now.AddHours(-$NewHours)) { continue }
         $txt = [string]$dm.content
         foreach ($em in @($dm.embeds)) { $txt += "`n" + [string]$em.title + "`n" + [string]$em.description }
         foreach ($m in [regex]::Matches($txt, '(?i)(?:promo\s*-?\s*code\s*:?|\bcode\s*:)\s*\**`?([A-Z][A-Z0-9]{3,24})\b')) {
