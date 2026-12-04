@@ -1,0 +1,22 @@
+name: Sondages declenches par un general
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'   # toutes les 5 min (depot public = minutes Actions illimitees)
+  workflow_dispatch:
+
+concurrency:
+  group: sondages
+  cancel-in-progress: false
+
+jobs:
+  sondages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ordre fort / guerre dans reglages-sondages -> sondage dans jour-6-forts-et-guerre
+        shell: pwsh
+        env:
+          LECTEUR_BOT_TOKEN: ${{ secrets.LECTEUR_BOT_TOKEN }}
+        run: ./hw-sondages-samedi.ps1
