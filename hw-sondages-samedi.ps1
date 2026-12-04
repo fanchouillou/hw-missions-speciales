@@ -1,12 +1,12 @@
 # hw-sondages-samedi.ps1
-# Sondages de presence des Patriotes, DECLENCHES PAR UN OFFICIER (FM, 05/12/2026).
-# Un officier ecrit simplement "fort" ou "guerre" dans le salon prive #reglages-sondages ;
+# Sondages de presence des Patriotes, DECLENCHES PAR UN GENERAL OU UN ADMIN (FM, 05/12/2026).
+# Un general (ou admin) ecrit simplement "fort" ou "guerre" dans le salon prive #reglages-sondages ;
 # au passage suivant, le bot "Lecteur Patriotes" publie dans #jour-6-forts-et-guerre un SONDAGE NATIF
 # Discord qui mentionne @Membre : 8 horaires cochables (choix multiples) + bouclier. On attaque au
 # creneau ou il y a le plus de monde (demande du maitre de guilde Clesch).
 # SANS ETAT : un message deja traite porte la reaction OK du bot ; un ordre de plus de $MaxAgeHours
 # heures est ignore (panne longue : on ne publie pas un vieux sondage).
-# Lance par GitHub Actions (etape du job horaire "filet" de missions.yml) ; -DryRun pour essayer.
+# Lance par GitHub Actions toutes les 5 min (workflow sondages.yml, depot public) ; -DryRun pour essayer.
 # Secret : LECTEUR_BOT_TOKEN (variable d'environnement), sinon discord-lecteur-patriotes.json { bot_token }.
 # ASCII (hors marque BOM) : accents et emojis en echappements JSON \uXXXX.
 
@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $PollChannel = '1578386661027483708'   # #jour-6-forts-et-guerre
-$OrderChannel = '1578553402080886925'  # #reglages-sondages (prive officiers)
+$OrderChannel = '1578553402080886925'  # #reglages-sondages (prive generaux + admins)
 $MembreRole = '1520183560634372196'    # @Membre
 
 $token = $env:LECTEUR_BOT_TOKEN
