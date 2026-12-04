@@ -41,7 +41,11 @@ $questions = @{
     guerre = '\u2694\ufe0f Guerre de guilde : \u00e0 quelle(s) heure(s) es-tu dispo ?'
 }
 
-$msgs = @(Invoke-RestMethod "$base/$OrderChannel/messages?limit=20" -Headers $h)
+# 05/12/2026 : Invoke-RestMethod rend le tableau JSON comme UN seul objet ; @(...) ne le deplie pas.
+# Avec 2 ordres ("Fort" puis "Guerre"), le script lisait "fort guerre" et ne trouvait rien.
+# Le passage par le pipeline (ForEach-Object) deplie un message par element.
+$raw = Invoke-RestMethod "$base/$OrderChannel/messages?limit=20" -Headers $h
+$msgs = @($raw | ForEach-Object { $_ })
 [array]::Reverse($msgs)
 $limit = (Get-Date).ToUniversalTime().AddHours(-$MaxAgeHours)
 $done = 0
@@ -52,13 +56,15 @@ foreach ($m in $msgs) {
     if ($txt -match '^\s*forts?\s*$') { $type = 'fort' }
     elseif ($txt -match '^\s*guerres?( de guilde)?\s*$') { $type = 'guerre' }
     if (-not $type) { continue }
-    if (([datetime]$m.timestamp).ToUniversalTime() -lt $limit) { continue }
+    if ($m.timestamp -is [datetime]) { $ts = $m.timestamp.ToUniversalTime() }
+    else { $ts = [DateTimeOffset]::Parse([string]$m.timestamp).UtcDateTime }
+    if ($ts -lt $limit) { continue }
     $deja = @($m.reactions | Where-Object { $_.me -and $_.emoji.name -eq [string][char]0x2705 }).Count -gt 0
     if ($deja) { continue }
     $body = '{"content":"<@&' + $MembreRole + '>","allowed_mentions":{"roles":["' + $MembreRole + '"]},' +
         '"poll":{"question":{"text":"' + $questions[$type] + '"},"answers":[' + $ans + '],' +
         '"duration":' + $DurationHours + ',"allow_multiselect":true,"layout_type":1}}'
-    if ($DryRun) { Write-Output "[DryRun] ordre '$type' de $($m.author.username) -> $body"; continue }
+    if ($DryRun) { $done++; Write-Output "[DryRun] ordre '$type' de $($m.author.username) -> $body"; continue }
     $r = Invoke-RestMethod "$base/$PollChannel/messages" -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
     Invoke-RestMethod "$base/$OrderChannel/messages/$($m.id)/reactions/$ok/@me" -Method Put -Headers $h | Out-Null
     Write-Output "Sondage '$type' publie (message $($r.id)), ordre de $($m.author.username)"
