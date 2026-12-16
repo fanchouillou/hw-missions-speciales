@@ -5,7 +5,7 @@
 # On attaque au creneau ou il y a le plus de monde (demande du maitre de guilde Clesch).
 #
 # ORDRES (16/12/2026, FM : "toutes les heures", puis "fort nuit, fort journee, fort soir", bornes dictees par FM) :
-#   fort / guerre                -> les 3 plages, donc les 24 heures (3 sondages)
+#   fort / guerre seul           -> RIEN (FM, 16/12/2026 : "ce sont 3 commandes distinctes")
 #   fort nuit                    -> 0h a 7h
 #   fort journee (ou jour)       -> 8h a 15h
 #   fort soir                    -> 16h a 23h
@@ -23,6 +23,7 @@
 param(
     [switch]$DryRun,
     [string]$Simule,
+    [string]$Publie,          # publication directe d'un ordre (FM le demande a Claude), ex. -Publie "fort nuit"
     [int]$MaxAgeHours = 6,
     [int]$DurationHours = 48
 )
@@ -64,7 +65,7 @@ function Read-Ordre([string]$content) {
         }
         if ($sel -notcontains $k) { $sel += $k }
     }
-    if ($sel.Count -eq 0) { $sel = @($plages.Keys) }
+    if ($sel.Count -eq 0) { return $null }   # 16/12/2026 FM : 3 commandes distinctes, "fort" seul ne publie rien
     # toujours dans l'ordre nuit, journee, soir
     $sel = @($plages.Keys | Where-Object { $sel -contains $_ })
     return @{ type = $type; plages = $sel }
@@ -108,6 +109,17 @@ if (-not $token) { throw 'Jeton du bot introuvable' }
 $h = @{ Authorization = "Bot $token"; 'User-Agent' = 'DiscordBot (x, 1)' }
 $base = 'https://discord.com/api/v10/channels'
 $ok = '%E2%9C%85'   # emoji de reaction "traite"
+
+if ($Publie) {
+    $o = Read-Ordre $Publie
+    if (-not $o) { throw "Pas un ordre : '$Publie'" }
+    foreach ($body in (Build-Bodies $o)) {
+        $r = Invoke-RestMethod "$base/$PollChannel/messages" -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+        Write-Output "Sondage publie (message $($r.id)) : $Publie"
+        Start-Sleep -Seconds 1
+    }
+    return
+}
 
 # 05/12/2026 : Invoke-RestMethod rend le tableau JSON comme UN seul objet ; @(...) ne le deplie pas.
 # Avec 2 ordres ("Fort" puis "Guerre"), le script lisait "fort guerre" et ne trouvait rien.
