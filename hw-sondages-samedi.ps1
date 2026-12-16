@@ -11,7 +11,7 @@
 #   fort soir                    -> 16h a 23h
 #   guerre nuit soir             -> plusieurs plages, un sondage par plage
 # Une plage = 8 heures + le bouclier = 9 reponses (Discord plafonne a 10).
-# Le bouclier est dans CHAQUE sondage ; la mention @Membre seulement dans le 1er (un seul ping).
+# Le bouclier est dans chaque sondage de GUERRE seulement (FM 16/12/2026 : aucun sens pour les forts) ; la mention @Membre seulement dans le 1er (un seul ping).
 #
 # SANS ETAT : un message deja traite porte la reaction OK du bot ; un ordre de plus de $MaxAgeHours
 # heures est ignore (panne longue : on ne publie pas un vieux sondage).
@@ -75,7 +75,8 @@ function Build-Bodies($ordre) {
     $bodies = @()
     for ($i = 0; $i -lt $ordre.plages.Count; $i++) {
         $p = $plages[$ordre.plages[$i]]
-        $ans = (($p.hours | ForEach-Object { '{"poll_media":{"text":"' + $_ + 'h"}}' }) -join ',') + ',' + $bouclier
+        $ans = (($p.hours | ForEach-Object { '{"poll_media":{"text":"' + $_ + 'h"}}' }) -join ',')
+        if ($ordre.type -eq 'guerre') { $ans += ',' + $bouclier }   # 16/12/2026 FM : le bouclier n'a pas de sens pour les forts
         if ($i -eq 0) {
             $head = '"content":"<@&' + $MembreRole + '>","allowed_mentions":{"roles":["' + $MembreRole + '"]},'
         } else {
