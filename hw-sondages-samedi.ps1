@@ -1,25 +1,101 @@
 # hw-sondages-samedi.ps1
 # Sondages de presence des Patriotes, DECLENCHES PAR UN GENERAL OU UN ADMIN (FM, 05/12/2026).
-# Un general (ou admin) ecrit simplement "fort" ou "guerre" dans le salon prive #reglages-sondages ;
-# au passage suivant, le bot "Lecteur Patriotes" publie dans #jour-6-forts-et-guerre un SONDAGE NATIF
-# Discord qui mentionne @Membre : 8 horaires cochables (choix multiples) + bouclier. On attaque au
-# creneau ou il y a le plus de monde (demande du maitre de guilde Clesch).
+# Un general (ou admin) ecrit un ordre dans le salon prive #reglages-sondages ; au passage suivant, le bot
+# "Lecteur Patriotes" publie dans #forts-et-guerre des SONDAGES NATIFS Discord (choix multiples) + bouclier.
+# On attaque au creneau ou il y a le plus de monde (demande du maitre de guilde Clesch).
+#
+# ORDRES (16/12/2026, FM : "toutes les heures", puis "fort nuit, fort journee, fort soir", bornes dictees par FM) :
+#   fort / guerre                -> les 3 plages, donc les 24 heures (3 sondages)
+#   fort nuit                    -> 0h a 7h
+#   fort journee (ou jour)       -> 8h a 15h
+#   fort soir                    -> 16h a 23h
+#   guerre nuit soir             -> plusieurs plages, un sondage par plage
+# Une plage = 8 heures + le bouclier = 9 reponses (Discord plafonne a 10).
+# Le bouclier est dans CHAQUE sondage ; la mention @Membre seulement dans le 1er (un seul ping).
+#
 # SANS ETAT : un message deja traite porte la reaction OK du bot ; un ordre de plus de $MaxAgeHours
 # heures est ignore (panne longue : on ne publie pas un vieux sondage).
-# Lance par GitHub Actions toutes les 5 min (workflow sondages.yml, depot public) ; -DryRun pour essayer.
+# Lance par GitHub Actions toutes les 5 min (workflow sondages.yml, depot public).
+# Essai hors ligne, sans Discord : -Simule "fort nuit" (imprime les sondages qui partiraient).
 # Secret : LECTEUR_BOT_TOKEN (variable d'environnement), sinon discord-lecteur-patriotes.json { bot_token }.
-# ASCII (hors marque BOM) : accents et emojis en echappements JSON \uXXXX.
+# ASCII (hors marque BOM) : accents et emojis en echappements JSON \uXXXX ou [char].
 
 param(
     [switch]$DryRun,
+    [string]$Simule,
     [int]$MaxAgeHours = 6,
     [int]$DurationHours = 48
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$PollChannel = '1578386661027483708'   # #jour-6-forts-et-guerre
+$PollChannel = '1578386661027483708'   # #forts-et-guerre
 $OrderChannel = '1578553402080886925'  # #reglages-sondages (prive generaux + admins)
 $MembreRole = '1520183560634372196'    # @Membre
+
+# Plages, dans l'ordre de publication. Changer les bornes ici seulement.
+$plages = [ordered]@{
+    nuit    = @{ hours = 0..7;   label = 'nuit, de 0h \u00e0 7h' }
+    journee = @{ hours = 8..15;  label = 'journ\u00e9e, de 8h \u00e0 15h' }
+    soir    = @{ hours = 16..23; label = 'soir, de 16h \u00e0 23h' }
+}
+$bouclier = '{"poll_media":{"text":"Je ne participe pas, je mets un bouclier","emoji":{"name":"\ud83d\udee1\ufe0f"}}}'
+$questions = @{
+    fort   = '\ud83c\udff0 Forts : \u00e0 quelle(s) heure(s) es-tu dispo ?'
+    guerre = '\u2694\ufe0f Guerre de guilde : \u00e0 quelle(s) heure(s) es-tu dispo ?'
+}
+
+# Lit un ordre. Rend $null si ce n'est pas un ordre, sinon @{ type; plages }.
+function Read-Ordre([string]$content) {
+    # minuscules, accents retires (journee = journee), ponctuation en espaces
+    $t = $content.Trim().ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
+    $t = ($t -replace '\p{Mn}', '') -replace '[^a-z ]', ' '
+    $words = @($t -split '\s+' | Where-Object { $_ -and $_ -notin 'de', 'guilde', 'et', 'la', 'le' })
+    if ($words.Count -eq 0) { return $null }
+    if ($words[0] -match '^forts?$') { $type = 'fort' }
+    elseif ($words[0] -match '^guerres?$') { $type = 'guerre' }
+    else { return $null }
+    $sel = @()
+    foreach ($w in ($words | Select-Object -Skip 1)) {
+        switch -regex ($w) {
+            '^nuits?$'             { $k = 'nuit' }
+            '^(journees?|jours?)$' { $k = 'journee' }
+            '^soirs?$'             { $k = 'soir' }
+            default                { return $null }   # mot inconnu : pas un ordre, on ne publie rien
+        }
+        if ($sel -notcontains $k) { $sel += $k }
+    }
+    if ($sel.Count -eq 0) { $sel = @($plages.Keys) }
+    # toujours dans l'ordre nuit, journee, soir
+    $sel = @($plages.Keys | Where-Object { $sel -contains $_ })
+    return @{ type = $type; plages = $sel }
+}
+
+function Build-Bodies($ordre) {
+    $bodies = @()
+    for ($i = 0; $i -lt $ordre.plages.Count; $i++) {
+        $p = $plages[$ordre.plages[$i]]
+        $ans = (($p.hours | ForEach-Object { '{"poll_media":{"text":"' + $_ + 'h"}}' }) -join ',') + ',' + $bouclier
+        if ($i -eq 0) {
+            $head = '"content":"<@&' + $MembreRole + '>","allowed_mentions":{"roles":["' + $MembreRole + '"]},'
+        } else {
+            $head = '"allowed_mentions":{"parse":[]},'
+        }
+        $q = $questions[$ordre.type] + ' (' + $p.label + ')'
+        $bodies += '{' + $head + '"poll":{"question":{"text":"' + $q + '"},"answers":[' + $ans + '],' +
+            '"duration":' + $DurationHours + ',"allow_multiselect":true,"layout_type":1}}'
+    }
+    return $bodies
+}
+
+if ($Simule) {
+    $o = Read-Ordre $Simule
+    if (-not $o) { Write-Output "Pas un ordre : '$Simule'"; return }
+    foreach ($b in (Build-Bodies $o)) {
+        $p = ($b | ConvertFrom-Json).poll
+        Write-Output ("{0} | {1} reponses | {2}" -f $p.question.text, $p.answers.Count, (($p.answers | ForEach-Object { $_.poll_media.text }) -join ' / '))
+    }
+    return
+}
 
 $token = $env:LECTEUR_BOT_TOKEN
 if (-not $token) {
@@ -33,14 +109,6 @@ $h = @{ Authorization = "Bot $token"; 'User-Agent' = 'DiscordBot (x, 1)' }
 $base = 'https://discord.com/api/v10/channels'
 $ok = '%E2%9C%85'   # emoji de reaction "traite"
 
-$hours = '3h','9h','10h','11h','14h','15h','16h','17h'
-$ans = ($hours | ForEach-Object { '{"poll_media":{"text":"' + $_ + '"}}' }) -join ','
-$ans += ',{"poll_media":{"text":"Je ne participe pas, je mets un bouclier","emoji":{"name":"\ud83d\udee1\ufe0f"}}}'
-$questions = @{
-    fort   = '\ud83c\udff0 Forts : \u00e0 quelle(s) heure(s) es-tu dispo ?'
-    guerre = '\u2694\ufe0f Guerre de guilde : \u00e0 quelle(s) heure(s) es-tu dispo ?'
-}
-
 # 05/12/2026 : Invoke-RestMethod rend le tableau JSON comme UN seul objet ; @(...) ne le deplie pas.
 # Avec 2 ordres ("Fort" puis "Guerre"), le script lisait "fort guerre" et ne trouvait rien.
 # Le passage par le pipeline (ForEach-Object) deplie un message par element.
@@ -51,23 +119,20 @@ $limit = (Get-Date).ToUniversalTime().AddHours(-$MaxAgeHours)
 $done = 0
 foreach ($m in $msgs) {
     if ($m.author.bot) { continue }
-    $txt = ([string]$m.content).Trim().ToLowerInvariant() -replace '[^a-z ]', ''
-    $type = $null
-    if ($txt -match '^\s*forts?\s*$') { $type = 'fort' }
-    elseif ($txt -match '^\s*guerres?( de guilde)?\s*$') { $type = 'guerre' }
-    if (-not $type) { continue }
+    $ordre = Read-Ordre ([string]$m.content)
+    if (-not $ordre) { continue }
     if ($m.timestamp -is [datetime]) { $ts = $m.timestamp.ToUniversalTime() }
     else { $ts = [DateTimeOffset]::Parse([string]$m.timestamp).UtcDateTime }
     if ($ts -lt $limit) { continue }
     $deja = @($m.reactions | Where-Object { $_.me -and $_.emoji.name -eq [string][char]0x2705 }).Count -gt 0
     if ($deja) { continue }
-    $body = '{"content":"<@&' + $MembreRole + '>","allowed_mentions":{"roles":["' + $MembreRole + '"]},' +
-        '"poll":{"question":{"text":"' + $questions[$type] + '"},"answers":[' + $ans + '],' +
-        '"duration":' + $DurationHours + ',"allow_multiselect":true,"layout_type":1}}'
-    if ($DryRun) { $done++; Write-Output "[DryRun] ordre '$type' de $($m.author.username) -> $body"; continue }
-    $r = Invoke-RestMethod "$base/$PollChannel/messages" -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
-    Invoke-RestMethod "$base/$OrderChannel/messages/$($m.id)/reactions/$ok/@me" -Method Put -Headers $h | Out-Null
-    Write-Output "Sondage '$type' publie (message $($r.id)), ordre de $($m.author.username)"
+    foreach ($body in (Build-Bodies $ordre)) {
+        if ($DryRun) { Write-Output "[DryRun] ordre '$($m.content)' de $($m.author.username) -> $body"; continue }
+        $r = Invoke-RestMethod "$base/$PollChannel/messages" -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+        Write-Output "Sondage '$($ordre.type)' publie (message $($r.id)), ordre de $($m.author.username)"
+        Start-Sleep -Seconds 1
+    }
+    if (-not $DryRun) { Invoke-RestMethod "$base/$OrderChannel/messages/$($m.id)/reactions/$ok/@me" -Method Put -Headers $h | Out-Null }
     $done++
 }
 if ($done -eq 0) { Write-Output 'Aucun ordre "fort" ou "guerre" a traiter.' }
