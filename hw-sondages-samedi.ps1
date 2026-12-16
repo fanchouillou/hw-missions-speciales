@@ -41,7 +41,7 @@ $plages = [ordered]@{
 }
 $bouclier = '{"poll_media":{"text":"Je ne participe pas, je mets un bouclier","emoji":{"name":"\ud83d\udee1\ufe0f"}}}'
 $questions = @{
-    fort   = '\ud83c\udff0 Forts : \u00e0 quelle(s) heure(s) es-tu dispo ?'
+    fort   = 'Attaque de Fort : \u00e0 quelle(s) heure(s) es-tu dispo ?'   # 16/12/2026 FM ; sans emoji (le mobile affichait :european_castle:)
     guerre = '\u2694\ufe0f Guerre de guilde : \u00e0 quelle(s) heure(s) es-tu dispo ?'
 }
 
